@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { SOURCE_ENTITY_KINDS, type SourceEntityKind } from '../../constants/index.js';
+
 const isoDateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, {
   message: 'expected YYYY-MM-DD',
 });
@@ -23,8 +25,10 @@ const PrioritySchema = z.union([
 // party emitters and future GLANCE apps validate without a schema bump.
 const sourceAppPattern = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
 
-// `due` with a time component is anything other than a YYYY-MM-DD-only string.
-const hasTimeComponent = (due: string): boolean => !/^\d{4}-\d{2}-\d{2}$/.test(due);
+const sourceEntityKinds = Object.values(SOURCE_ENTITY_KINDS) as [
+  SourceEntityKind,
+  ...SourceEntityKind[],
+];
 
 export const CreateSchema = z
   .object({
@@ -42,11 +46,17 @@ export const CreateSchema = z
     source_entity_id: z.string().min(1).optional(),
     assigned_user_ids: z.array(z.string()).optional(),
     entity_type: z.string().min(1).optional(),
+    // Protocol feature `create.source_entity_kind`: what source_entity_id names.
+    source_entity_kind: z.enum(sourceEntityKinds).optional(),
   })
   .strict()
-  .refine((data) => data.duration === undefined || (!!data.due && hasTimeComponent(data.due)), {
-    message: 'duration requires `due` with a time component',
-    path: ['duration'],
+  // `duration` is accepted with a timed `due`, a date-only `due`, or no `due`
+  // (protocol feature `create.duration_untimed`). Before 1.6.0 it required a
+  // timed `due`, so a sender only sends it untimed once every receiver has
+  // announced the feature.
+  .refine((data) => data.source_entity_kind === undefined || !!data.source_entity_id, {
+    message: 'source_entity_kind requires source_entity_id',
+    path: ['source_entity_kind'],
   })
   .refine((data) => data.source_entity_id === undefined || !!data.source_app, {
     message: 'source_entity_id requires source_app',

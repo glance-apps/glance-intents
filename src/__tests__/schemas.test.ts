@@ -58,9 +58,9 @@ describe('CreateSchema', () => {
     });
 
     it('accepts an ISO 8601 datetime with offset', () => {
-      expect(
-        CreateSchema.safeParse({ title: 'x', due: '2026-05-20T14:00:00+05:00' }).success,
-      ).toBe(true);
+      expect(CreateSchema.safeParse({ title: 'x', due: '2026-05-20T14:00:00+05:00' }).success).toBe(
+        true,
+      );
     });
 
     it('rejects a malformed date string', () => {
@@ -122,20 +122,47 @@ describe('CreateSchema', () => {
     });
   });
 
-  describe('duration requires due with time', () => {
+  describe('duration (feature create.duration_untimed)', () => {
     it('accepts duration with a datetime due', () => {
       expect(
         CreateSchema.safeParse({ title: 'x', due: '2026-05-20T14:00:00Z', duration: 30 }).success,
       ).toBe(true);
     });
 
-    it('rejects duration without due', () => {
-      expect(CreateSchema.safeParse({ title: 'x', duration: 30 }).success).toBe(false);
+    it('accepts duration without due', () => {
+      expect(CreateSchema.safeParse({ title: 'x', duration: 30 }).success).toBe(true);
     });
 
-    it('rejects duration with date-only due', () => {
+    it('accepts duration with date-only due', () => {
+      expect(CreateSchema.safeParse({ title: 'x', due: '2026-05-20', duration: 30 }).success).toBe(
+        true,
+      );
+    });
+
+    it('still rejects a non-positive or fractional duration', () => {
+      expect(CreateSchema.safeParse({ title: 'x', duration: 0 }).success).toBe(false);
+      expect(CreateSchema.safeParse({ title: 'x', duration: 1.5 }).success).toBe(false);
+    });
+  });
+
+  describe('source_entity_kind (feature create.source_entity_kind)', () => {
+    const linked = { title: 'x', source_app: 'app.lastglance', source_entity_id: 'chore_42' };
+
+    it.each(['chore', 'person', 'date'])('accepts %s', (kind) => {
+      expect(CreateSchema.safeParse({ ...linked, source_entity_kind: kind }).success).toBe(true);
+    });
+
+    it('rejects an unknown kind', () => {
+      expect(CreateSchema.safeParse({ ...linked, source_entity_kind: 'pet' }).success).toBe(false);
+    });
+
+    it('requires source_entity_id', () => {
       expect(
-        CreateSchema.safeParse({ title: 'x', due: '2026-05-20', duration: 30 }).success,
+        CreateSchema.safeParse({
+          title: 'x',
+          source_app: 'app.lastglance',
+          source_entity_kind: 'chore',
+        }).success,
       ).toBe(false);
     });
   });
