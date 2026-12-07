@@ -85,7 +85,7 @@ Creates a task from any external source.
 |---|---|---|---|
 | `title` | String | Yes | Supports inline `#tags` |
 | `due` | String | No | ISO 8601; date-only for all-day, date+time for timed |
-| `duration` | Integer | No | Minutes; requires `due` with time component |
+| `duration` | Integer | No | Minutes. With a date-only `due` or no `due` only where the receiver announced `create.duration_untimed` (see "Protocol features"); older receivers require `due` with a time component |
 | `all_day` | Boolean | No | Explicit all-day flag; inferred from `due` format if omitted |
 | `deadline` | String | No | YYYY-MM-DD; Inbox tasks only |
 | `tags` | String | No | Comma-separated list; merged with any inline `#tags` from `title` |
@@ -96,6 +96,8 @@ Creates a task from any external source.
 | `source_app` | String | No | Reverse-DNS id of the creating app (e.g. `app.lastglance`); enables `notify` events back |
 | `source_entity_id` | String | No | Opaque id meaningful to the source app; round-tripped in `notify` payloads. Requires `source_app`. |
 | `assigned_user_ids` | String[] | No | List of sync user IDs the task is assigned to; enables cross-app multi-user filtering. See multi-user note below. |
+| `entity_type` | String | No | Emitting app's classification, e.g. `task` or `goal` |
+| `source_entity_kind` | String | No | `chore`, `person` or `date`: what `source_entity_id` names. Requires `source_entity_id`. Only where the receiver announced `create.source_entity_kind` |
 
 **Multi-user note (`assigned_user_ids`):** dayGLANCE v3.0.0 shipped full multi-user support. Each device has a per-device sync identity; a shared user roster is synced via `GLANCE/glance-users.json` on the WebDAV endpoint. When `multiUserEnabled` is on, tasks with `assigned_user_ids` set are filtered so only the assigned users see them in Timeline and week/day views. Callers that don't participate in multi-user can omit `assigned_user_ids`; the field has no effect when `multiUserEnabled` is off.
 
@@ -258,6 +260,28 @@ Every inbound action sets these so automations can branch on success:
 
 ---
 
+## Protocol features
+
+`create` payloads are validated strictly, so a receiver refuses a field it doesn't know, and an intent it refuses is skipped (its cursor moves past it). Adding to an intent therefore needs to know that every receiver accepts the addition. Receivers announce it; senders check.
+
+**Features.** A protocol feature is a named, independent relaxation of what a receiver accepts. The package owns the list (`PROTOCOL_FEATURES`):
+
+| Feature | Accepted since | Meaning |
+|---|---|---|
+| `create.source_entity_kind` | 1.6.0 | Optional `source_entity_kind` (`chore`, `person`, `date`) on a create |
+| `create.duration_untimed` | 1.6.0 | `duration` with a date-only `due` or no `due` |
+
+**Capability records.** Each receiving device keeps one record per transport: `{ "v": 1, "device_id": "<random>", "features": [...], "written_at": "<ISO 8601>" }`. Nothing else: the device id is random and used only for this, and the app is given by where the record is stored. The features are the package's own `ACCEPTED_FEATURES`, so a device announces what its installed package version's schemas accept. Records get exactly the treatment intents get: with intents encryption on they are sealed with the intents key (`{ "v": 1, "encrypted": true, "written_at", "salt", "iv", "ciphertext" }`, `written_at` kept in the clear so an unopenable record can still be placed in time); with it off they are plain.
+
+- WebDAV, Direct Access folder, iCloud events folder: `GLANCE/capabilities/<app>/<device_id>.json`, a sibling of `GLANCE/events/`, which no receiver lists.
+- GLANCEvault: opaque blobs keyed by account, app and device, last write wins: `PUT /capabilities/{app}/{deviceId}`, `GET /capabilities?app={app}`. Not an intent action.
+
+**Announcing.** `beginReceive` is called at the start of each transport's poll, before anything is processed. It rewrites the device's record when it is a day old (`ANNOUNCE_REFRESH_MS`), and at once when the features or the encryption state change.
+
+**The sender's rule.** Before using features in an intent for an app, read that app's records on every transport the intent goes out on and keep those written within `ANNOUNCE_WINDOW_MS` (`INTENT_RETENTION_MS / 2`, 15 days). Use the features only if at least one record is in the window and every record in the window is readable and lists them all (`featuresAvailable` / `featuresAvailableOn`). Otherwise send today's payload. No records, a store the sender can't read, and a record it can't open all fall back.
+
+The window is half the retention: a device that announced within it was receiving recently enough to read anything still deliverable; a device that has dropped out of it skips any newer intent it can't read, but those are still within retention for the updated devices, which create the tasks, and the tasks reach it through sync.
+
 ## Transport: WebDAV event log
 
 The primary cross-app transport for the GLANCE family. Works across platforms (iOS, Android, web, Electron), across networks (home, away, anywhere), and across devices. Each GLANCE app reads and writes a shared event directory in the user's WebDAV/Nextcloud backend; apps poll the directory on a configurable cadence and process new events through the same handler the other transports use.
@@ -335,7 +359,7 @@ The "real-time-ish" feel on foregrounded apps is good enough for the use cases t
 
 Events are not deleted on processing. They remain in the log as a permanent record the user owns and can inspect.
 
-Auto-delete after N days, default 30, configurable per app. Each app's GC pass runs on a slow cadence (e.g. once per app launch, or once per day in the background) and deletes events older than the configured retention window.
+Auto-delete after `INTENT_RETENTION_MS` (30 days), the same in every app: protocol feature negotiation (see "Protocol features") derives its announce window from it. Each app's GC pass runs on a slow cadence (e.g. once per app launch, or once per day in the background) and deletes events older than that.
 
 GC is best-effort. If two apps both try to delete the same event, one of them gets a 404 and treats it as success. If no app runs GC for a long time, the log grows without bound but nothing breaks; the cost is WebDAV storage and slower directory listings.
 

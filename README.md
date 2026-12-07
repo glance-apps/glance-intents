@@ -206,19 +206,64 @@ const fromEvent = await deterministicTaskId('20260517T143022Z-7f3a9c');
 
 These ids are stored in users' data: the output of both is fixed, and the tests pin it.
 
+### Negotiate protocol features
+
+A sender can't add a field to an intent until every receiver accepts it. Receivers announce the **protocol features** their schemas accept; a sender uses a feature only when every receiver that announced recently lists it, and otherwise sends today's payload.
+
+Receive side: call `beginReceive` at the start of each transport's poll, before processing anything. It keeps this device's capability record on that transport fresh (rewritten at most once a day, and at once when what it announces changes) and returns the parser for the poll.
+
+```typescript
+import { beginReceive, capabilitiesDir, capabilitiesPath, SOURCE_APPS } from '@glance-apps/intents';
+
+const receiver = await beginReceive({
+  app: SOURCE_APPS.DAYGLANCE,
+  transport: 'webdav',
+  store: {
+    // App-owned I/O, like event reads: list and GET GLANCE/capabilities/<app>/*.json.
+    readRecords: (app) => webdav.readAllFiles(capabilitiesDir(app)),
+    writeRecord: (app, deviceId, record) => webdav.putFile(capabilitiesPath(app, deviceId), record),
+  },
+  storage: localStorage,
+  deriveKey, // when intents encryption is on: the record is sealed like an envelope
+});
+
+for (const raw of newEventFiles) {
+  const envelope = await receiver.parse(raw); // plaintext or encrypted
+  // ...
+}
+```
+
+Send side: gate each new field, keeping today's payload as the fallback.
+
+```typescript
+import { featuresAvailableOn, PROTOCOL_FEATURES, SOURCE_APPS } from '@glance-apps/intents';
+
+const withKind = await featuresAvailableOn({
+  app: SOURCE_APPS.DAYGLANCE,
+  stores: [webdavStore], // every transport this intent goes out on
+  features: [PROTOCOL_FEATURES.CREATE_SOURCE_ENTITY_KIND],
+  deriveKey,
+});
+const payload = withKind ? { ...base, source_entity_kind: 'chore' } : base;
+```
+
+The rule, as the pure `featuresAvailable(records, features, now)`: at least one record within `ANNOUNCE_WINDOW_MS` (15 days), and every record within it readable and listing every feature. No records, a store that fails to read, or a record the sender can't open all fall back.
+
 ## Public API
 
 Organized by module. Every named export is intentional and governed by semver.
 
 ### Constants
 
-`SCHEMA_VERSION`, `ACTIONS`, `EVENTS`, `ENTITY_TYPES`, `PRIORITY`, `PRIORITY_ALIASES`, `TABS`, `QUERY_RETURN_VARS`, `UNIVERSAL_RETURN_VARS`, `RETURN_VARS`, `RETURN_VAR_TYPES`, `ANDROID_ACTIONS`, `SOURCE_APPS`, `UPDATED_FIELDS`. Each ships with a matching narrow-literal type (`Action`, `Event`, `EntityType`, `PriorityLevel`, `Tab`, `QueryReturnVar`, `UniversalReturnVar`, `ReturnVar`, `AndroidAction`, `SourceApp`, `UpdatedField`).
+`SCHEMA_VERSION`, `ACTIONS`, `EVENTS`, `ENTITY_TYPES`, `PRIORITY`, `PRIORITY_ALIASES`, `TABS`, `QUERY_RETURN_VARS`, `UNIVERSAL_RETURN_VARS`, `RETURN_VARS`, `RETURN_VAR_TYPES`, `ANDROID_ACTIONS`, `SOURCE_APPS`, `UPDATED_FIELDS`, `PROTOCOL_FEATURES`, `SOURCE_ENTITY_KINDS`. Each ships with a matching narrow-literal type (`Action`, `Event`, `EntityType`, `PriorityLevel`, `Tab`, `QueryReturnVar`, `UniversalReturnVar`, `ReturnVar`, `AndroidAction`, `SourceApp`, `UpdatedField`, `ProtocolFeature`, `SourceEntityKind`).
+
+`ACCEPTED_FEATURES`: the protocol features this package version's schemas accept (what `beginReceive` announces). `INTENT_RETENTION_MS` (30 days): how long an intent stays deliverable; every app's file clean-up and vault TTL use it. `ANNOUNCE_WINDOW_MS` (`INTENT_RETENTION_MS / 2`) and `ANNOUNCE_REFRESH_MS` (1 day).
 
 ### Schemas
 
 Flat: `CreateSchema`, `CompleteSchema`, `OpenSchema`, `QuerySchema`, `NotifySchema`, `EnvelopeSchema`, `EncryptedEnvelopeSchema`, plus inferred types `CreatePayload`, `CompletePayload`, `OpenPayload`, `QueryPayload`, `NotifyPayload`, `Envelope`, `EncryptedEnvelope`.
 
-`CreateSchema` optional fields: `title` (required), `due`, `duration`, `all_day`, `deadline`, `tags`, `priority`, `notes`, `project`, `recurring`, `source_app`, `source_entity_id`, `assigned_user_ids` (`string[]` — list of user IDs the task is assigned to, for cross-app multi-user filtering), `entity_type` (`string` — emitting app's classification of the intent, e.g. `"goal"` or `"task"`).
+`CreateSchema` optional fields: `title` (required), `due`, `duration`, `all_day`, `deadline`, `tags`, `priority`, `notes`, `project`, `recurring`, `source_app`, `source_entity_id`, `assigned_user_ids` (`string[]` — list of user IDs the task is assigned to, for cross-app multi-user filtering), `entity_type` (`string` — emitting app's classification of the intent, e.g. `"goal"` or `"task"`), `source_entity_kind` (`"chore" | "person" | "date"`, requires `source_entity_id`; feature `create.source_entity_kind`). Since 1.6.0 `duration` is accepted with a date-only `due` or no `due` (feature `create.duration_untimed`); before, it required a timed `due`. Gate both with `featuresAvailableOn` when sending.
 
 `NotifySchema` optional fields include `completed_at` and `completed_by_user_id` (`string` — sync ID of the user who completed the task, for cross-app completion attribution).
 
@@ -276,6 +321,18 @@ await fetch(`${vaultUrl}/intents/batch`, {
 `parseSince(raw)` / `formatSince(cursor)`: parse and format the integer `since` cursor for the list request (`GET /intents/list?...&since=<int>`). `null` means "no cursor yet" and formats as `0` (lists the full backlog, since `seq` ≥ 1). Cursor persistence and advancement are app-owned; the package holds no cursor state.
 
 Schemas (both validate the camelCase, base64-string wire shape): `OutboundIntentRowSchema`, `IntentEventRowSchema`. Types: `IntentEnvelope`, `OutboundIntentRow`, `IntentEventRow`, `IntentRowTtl`.
+
+### Protocol feature negotiation
+
+`beginReceive({ app, transport, store, storage, deriveKey?, now? })` → `{ deviceId, announce, parse(raw) }`: announces this device's `ACCEPTED_FEATURES` on the transport, then parses envelopes (throws `MalformedEnvelopeError`, `NoKeyError` or `WrongKeyError`). A failed announce is reported in `announce` and retried on the next poll; it never blocks the poll. `capabilityDeviceId(storage)`: the random device id it keeps (not the sync device id).
+
+`featuresAvailable(records, features, now?)` (pure) and `featuresAvailableOn({ app, stores, features, deriveKey?, now? })` (reads every store, false if any fails). `readCapabilityRecords(store, app, deriveKey?)`.
+
+Records: `sealCapabilityRecord(record, deriveKey?)` (plain JSON, or sealed with the intents key when `deriveKey` is given), `openCapabilityRecord(blob, deriveKey?)` (never throws; an unopenable record is `{ readable: false, written_at }`, which supports nothing). `CapabilityRecordSchema`, `SealedCapabilityRecordSchema`, `CAPABILITY_RECORD_VERSION`.
+
+Stores are app-owned: `CapabilityStore` is `{ readRecords(app), writeRecord(app, deviceId, record) }`. Folder transports (WebDAV, Direct Access folder, iCloud events folder): `capabilitiesDir(app)` / `capabilitiesPath(app, deviceId)` → `GLANCE/capabilities/<app>/<deviceId>.json`, a sibling of `GLANCE/events/`. GLANCEvault (endpoint pending in glance-vault): `PUT vaultCapabilityPath(app, deviceId)` with the record string as body, `GET vaultCapabilityListPath(app)`.
+
+Types: `CapabilityStore`, `CapabilityDeviceStorage`, `BeginReceiveArgs`, `Receiver`, `AnnounceResult`, `FeaturesAvailableOnArgs`, `CapabilityRecord`, `SealedCapabilityRecord`, `OpenedCapabilityRecord`, `DeriveKey`.
 
 ## Versioning
 

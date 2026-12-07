@@ -8,3 +8,5 @@ export * from './return-vars.js';
 export * from './android-actions.js';
 export * from './source-apps.js';
 export * from './updated-fields.js';
+export * from './features.js';
+export * from './retention.js';

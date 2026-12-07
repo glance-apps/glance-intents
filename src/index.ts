@@ -11,6 +11,7 @@
 // The versioned form leaves room for `schemas.v2.*` to coexist when the
 // protocol bumps to v2.
 
+export * from './capabilities/index.js';
 export * from './constants/index.js';
 export * from './crypto/index.js';
 export * from './idempotency/index.js';

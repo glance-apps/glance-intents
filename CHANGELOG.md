@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 _Nothing yet. Future changes land here._
 
+## [1.6.0] - 2026-12-07
+
+Protocol feature negotiation (#24): receivers announce the features their schemas accept, and a sender uses a new field only when every receiver that announced recently lists it, so fields can be added without a flag day and without sending a receiver something it would refuse. The package side of the design; each app still has to call `beginReceive` from its poll loops and gate its sends, and GLANCEvault needs its capabilities endpoint.
+
+### Added
+
+- **Constants:** `INTENT_RETENTION_MS` (30 days), the one intent retention for the family, for every app's file clean-up and vault TTL; `ANNOUNCE_WINDOW_MS` (`INTENT_RETENTION_MS / 2`) and `ANNOUNCE_REFRESH_MS` (1 day). `PROTOCOL_FEATURES` (`create.source_entity_kind`, `create.duration_untimed`), `ACCEPTED_FEATURES` (what this version's schemas accept) and `SOURCE_ENTITY_KINDS`.
+- **`capabilities/`:** `beginReceive`, the receive entry point each poll calls first: it writes this device's capability record on the transport when it is a day old or what it announces has changed, then returns the envelope parser. `featuresAvailable` (the sender's rule, pure) and `featuresAvailableOn` (reads every transport's store). Capability records (`{ v, device_id, features, written_at }`) sealed with the intents key when encryption is on, plain otherwise; a record a sender can't open supports nothing. The `CapabilityStore` interface, folder paths (`GLANCE/capabilities/<app>/<device_id>.json`) and GLANCEvault paths.
+- **`CreateSchema`:** optional `source_entity_kind` (`"chore" | "person" | "date"`, requires `source_entity_id`).
+
+### Changed
+
+- **`CreateSchema`:** `duration` is accepted with a date-only `due` or no `due`; it used to require a timed `due`. This only widens what a receiver accepts. Senders must not rely on either change until `featuresAvailableOn` says every receiver has it: receivers on 1.5.0 and earlier still refuse both.
+
 ## [1.5.0] - 2026-11-14
 
 Adds the task id a receiver gives the task it makes from a `create`, next to `createKey`, so every app derives it from one copy. Additive only: no change to the protocol, the schemas, or any existing export.
