@@ -13,8 +13,10 @@ export {
   type CapabilityStore,
   capabilitiesDir,
   capabilitiesPath,
+  parseVaultCapabilityList,
   vaultCapabilityListPath,
   vaultCapabilityPath,
+  vaultCapabilityPutBody,
 } from './store.js';
 export {
   featuresAvailable,

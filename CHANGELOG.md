@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 _Nothing yet. Future changes land here._
 
+## [1.7.0] - 2026-12-07
+
+The GLANCEvault side of capability records, matching the glance-vault capabilities endpoint (glance-apps/glance-vault#46). Additive only.
+
+### Added
+
+- **`capabilities/`:** `vaultCapabilityPutBody(accountId, record)`, the JSON body of `PUT /capabilities/:app/:deviceId`; `parseVaultCapabilityList(raw)`, the record strings from the `{ records: [...] }` list response (throws on any other shape, so a store read fails and the sender falls back).
+- **`vaultCapabilityListPath(app, accountId?)`:** takes the account, which the server requires on every request. Without it the path is unchanged from 1.6.0.
+
 ## [1.6.0] - 2026-12-07
 
 Protocol feature negotiation (#24): receivers announce the features their schemas accept, and a sender uses a new field only when every receiver that announced recently lists it, so fields can be added without a flag day and without sending a receiver something it would refuse. The package side of the design; each app still has to call `beginReceive` from its poll loops and gate its sends, and GLANCEvault needs its capabilities endpoint.

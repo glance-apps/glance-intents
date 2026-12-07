@@ -274,7 +274,7 @@ Every inbound action sets these so automations can branch on success:
 **Capability records.** Each receiving device keeps one record per transport: `{ "v": 1, "device_id": "<random>", "features": [...], "written_at": "<ISO 8601>" }`. Nothing else: the device id is random and used only for this, and the app is given by where the record is stored. The features are the package's own `ACCEPTED_FEATURES`, so a device announces what its installed package version's schemas accept. Records get exactly the treatment intents get: with intents encryption on they are sealed with the intents key (`{ "v": 1, "encrypted": true, "written_at", "salt", "iv", "ciphertext" }`, `written_at` kept in the clear so an unopenable record can still be placed in time); with it off they are plain.
 
 - WebDAV, Direct Access folder, iCloud events folder: `GLANCE/capabilities/<app>/<device_id>.json`, a sibling of `GLANCE/events/`, which no receiver lists.
-- GLANCEvault: opaque blobs keyed by account, app and device, last write wins: `PUT /capabilities/{app}/{deviceId}`, `GET /capabilities?app={app}`. Not an intent action.
+- GLANCEvault: opaque records keyed by account, app and device, last write wins: `PUT /capabilities/{app}/{deviceId}` with `{ accountId, record }`, and `GET /capabilities?app={app}&accountId={accountId}` returning `{ records: [...] }`. Records not written for 30 days are not listed. Not an intent action.
 
 **Announcing.** `beginReceive` is called at the start of each transport's poll, before anything is processed. It rewrites the device's record when it is a day old (`ANNOUNCE_REFRESH_MS`), and at once when the features or the encryption state change.
 

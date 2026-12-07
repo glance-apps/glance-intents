@@ -330,7 +330,7 @@ Schemas (both validate the camelCase, base64-string wire shape): `OutboundIntent
 
 Records: `sealCapabilityRecord(record, deriveKey?)` (plain JSON, or sealed with the intents key when `deriveKey` is given), `openCapabilityRecord(blob, deriveKey?)` (never throws; an unopenable record is `{ readable: false, written_at }`, which supports nothing). `CapabilityRecordSchema`, `SealedCapabilityRecordSchema`, `CAPABILITY_RECORD_VERSION`.
 
-Stores are app-owned: `CapabilityStore` is `{ readRecords(app), writeRecord(app, deviceId, record) }`. Folder transports (WebDAV, Direct Access folder, iCloud events folder): `capabilitiesDir(app)` / `capabilitiesPath(app, deviceId)` → `GLANCE/capabilities/<app>/<deviceId>.json`, a sibling of `GLANCE/events/`. GLANCEvault (endpoint pending in glance-vault): `PUT vaultCapabilityPath(app, deviceId)` with the record string as body, `GET vaultCapabilityListPath(app)`.
+Stores are app-owned: `CapabilityStore` is `{ readRecords(app), writeRecord(app, deviceId, record) }`. Folder transports (WebDAV, Direct Access folder, iCloud events folder): `capabilitiesDir(app)` / `capabilitiesPath(app, deviceId)` → `GLANCE/capabilities/<app>/<deviceId>.json`, a sibling of `GLANCE/events/`. GLANCEvault: `PUT vaultCapabilityPath(app, deviceId)` with `vaultCapabilityPutBody(accountId, record)` as the JSON body; `GET vaultCapabilityListPath(app, accountId)` and read the response with `parseVaultCapabilityList`.
 
 Types: `CapabilityStore`, `CapabilityDeviceStorage`, `BeginReceiveArgs`, `Receiver`, `AnnounceResult`, `FeaturesAvailableOnArgs`, `CapabilityRecord`, `SealedCapabilityRecord`, `OpenedCapabilityRecord`, `DeriveKey`.
 

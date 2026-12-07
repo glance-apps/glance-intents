@@ -11,9 +11,11 @@ import {
   featuresAvailable,
   featuresAvailableOn,
   openCapabilityRecord,
+  parseVaultCapabilityList,
   sealCapabilityRecord,
   vaultCapabilityListPath,
   vaultCapabilityPath,
+  vaultCapabilityPutBody,
 } from '../capabilities/index.js';
 import {
   ACCEPTED_FEATURES,
@@ -209,6 +211,21 @@ describe('store paths', () => {
       '/capabilities/app.dayglance/dev-00001',
     );
     expect(vaultCapabilityListPath('app.dayglance')).toBe('/capabilities?app=app.dayglance');
+  });
+
+  it('builds the vault list path with the account, the PUT body, and parses the list', () => {
+    expect(vaultCapabilityListPath('app.dayglance', 'house 1')).toBe(
+      '/capabilities?app=app.dayglance&accountId=house%201',
+    );
+    expect(vaultCapabilityPutBody('house-1', '{"v":1}')).toEqual({
+      accountId: 'house-1',
+      record: '{"v":1}',
+    });
+    expect(() => vaultCapabilityPutBody(' ', '{}')).toThrow();
+    expect(parseVaultCapabilityList({ records: ['a', 'b'] })).toEqual(['a', 'b']);
+    expect(parseVaultCapabilityList({ records: [] })).toEqual([]);
+    expect(() => parseVaultCapabilityList({ rows: [] })).toThrow();
+    expect(() => parseVaultCapabilityList({ records: [1] })).toThrow();
   });
 
   it('refuses ids that are not a single safe path segment', () => {
